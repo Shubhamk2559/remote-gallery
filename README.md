@@ -19,12 +19,12 @@ Long-press items to select several, then Save. A pairing code expires after 5 mi
 - The relay sees IP addresses, timing and sizes, not content.
 - Viewed media stays in A's app cache until overwritten or cleared.
 
-## Testing report
+## Testing report (QR and saved devices change)
 | Check | Result |
 |---|---|
-| `node --check relay/server.js` | Run locally, passed |
-| Relay health check, unit tests, APK build, signature | In the CI workflow, not yet run |
-| Two-device flow, permissions, reconnect | Not tested |
+| Android compile, unit tests, APKs | NOT run (no Android SDK here); runs in GitHub Actions |
+| Relay `node --check` | Passed |
+| Camera scan, two-device flow | Not tested on a device |
 
 ## Not implemented
-Resume after app restart or disconnect (only timed-out chunks are retried), list pagination (5,000 cap), streaming playback, background download manager, settings and device screens.
+Group code (e.g. NURTURE), per-device cryptographic identity, multi-device relay, online status, host-side device list and revocation, streaming, pagination, new UI. "Remove" only deletes the entry on this phone; use "Forget trusted device" on the other phone to revoke.

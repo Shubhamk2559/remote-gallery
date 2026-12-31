@@ -12,6 +12,7 @@ import android.widget.VideoView
 import androidx.activity.*
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -35,17 +36,18 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 
-class Guest(code: String, private val device: String) {
+class Guest(val code: String, private val device: String) {
  private val link = Link(code, "guest")
  private val waiting = ConcurrentHashMap<Int, CompletableDeferred<Pair<JSONObject, ByteArray>>>()
  private var next = 0
  private val nonce = b64(random(16)); private var sid = ""
+ var name = "Phone"
  var status by mutableStateOf("Connecting"); var items by mutableStateOf(listOf<JSONObject>())
  private val ws = link.open(object : WebSocketListener() {
   override fun onOpen(webSocket: WebSocket, response: Response) { status = "Waiting for approval"; link.send(webSocket, JSONObject().put("t", "hello").put("name", Build.MODEL).put("nonce", nonce).put("device", device)) }
   override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
    try { val m = link.read(bytes); val s = m.first.getString("sid")
-    if (m.first.getString("t") == "approved") { if (sid.isEmpty() && s.startsWith(nonce)) { sid = s; status = "Connected" } } else if (s == sid) waiting.remove(m.first.getInt("rid"))?.complete(m) }
+    if (m.first.getString("t") == "approved") { if (sid.isEmpty() && s.startsWith(nonce)) { sid = s; name = m.first.optString("name", "Phone"); status = "Connected" } } else if (s == sid) waiting.remove(m.first.getInt("rid"))?.complete(m) }
    catch (e: Exception) { webSocket.close(1008, "bad data") }
   }
   override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = lost()
@@ -93,7 +95,15 @@ class Main : ComponentActivity() {
  var guest by remember { mutableStateOf<Guest?>(null) }
  var error by remember { mutableStateOf("") }
  fun join(c: String) { try { val id = prefs.getString("id", null) ?: b64(random(16)); guest = Guest(c, id); prefs.edit().putString("id", id).putString("code", c).apply(); error = "" } catch (e: Exception) { error = "Invalid code" } }
- val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { join(it) } }
+ var confirm by remember { mutableStateOf<String?>(null) }
+ var saved by remember { mutableStateOf(prefs.getString("devices", null) ?: JSONObject().apply { prefs.getString("code", null)?.let { put(it, "Saved phone") } }.toString()) }
+ fun store(change: JSONObject.() -> Unit) { saved = JSONObject(saved).apply(change).toString(); prefs.edit().putString("devices", saved).apply() }
+ fun review(text: String) { if (codeHost(text) != null) { confirm = text.trim(); error = "" } else error = "This is not a Remote Gallery pairing code" }
+ val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { review(it) } }
+ val camera = rememberLauncherForActivityResult(RequestPermission()) { ok ->
+  if (ok) scan.launch(ScanOptions().setCaptureActivity(Scan::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(false).setBeepEnabled(false).setPrompt("Point at the pairing QR"))
+  else error = "Camera denied. Paste the code below, or allow Camera in app settings."
+ }
  val perms = rememberLauncherForActivityResult(RequestMultiplePermissions()) { r ->
   val media = r.any { it.value && it.key != POST_NOTIFICATIONS }
   if (media && ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled() && relay.trim().startsWith("wss://") && ("https://" + relay.trim().removePrefix("wss://")).toHttpUrlOrNull() != null) {
@@ -102,14 +112,27 @@ class Main : ComponentActivity() {
   } else error = "Allow media and notifications, and enter a wss:// relay URL"
  }
  val current = guest
+ LaunchedEffect(current?.status) { if (current != null && current.status == "Connected") store { put(current.code, current.name) } }
+ confirm?.let { c -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text("Connect to this phone?") },
+  text = { Text("Relay: ${codeHost(c)}\nThe other phone must approve the request.") },
+  confirmButton = { TextButton({ confirm = null; join(c) }) { Text("Connect") } },
+  dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } }) }
  if (current != null) Gallery(current) { current.close(); guest = null }
  else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
   Text("Remote Gallery", style = MaterialTheme.typography.headlineMedium)
-  Text("View another phone", style = MaterialTheme.typography.titleMedium)
-  prefs.getString("code", null)?.let { saved -> Button({ join(saved) }) { Text("Reconnect saved phone") } }
-  Button({ scan.launch(ScanOptions().setOrientationLocked(false)) }) { Text("Scan QR code") }
+  if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+  Text("My devices", style = MaterialTheme.typography.titleMedium)
+  val devices = JSONObject(saved)
+  devices.keys().asSequence().toList().forEach { c ->
+   Card(Modifier.fillMaxWidth()) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Text(devices.getString(c)); Text(codeHost(c) ?: "", style = MaterialTheme.typography.bodySmall) }
+    TextButton({ join(c) }) { Text("Open") }
+    TextButton({ store { remove(c) } }) { Text("Remove") }
+   } }
+  }
+  Button({ camera.launch(CAMERA) }) { Text("Scan QR code") }
   OutlinedTextField(code, { code = it }, label = { Text("Or paste pairing code") }, modifier = Modifier.fillMaxWidth())
-  TextButton({ join(code) }) { Text("Connect") }
+  TextButton({ review(code) }) { Text("Connect") }
   HorizontalDivider()
   Text("Share this phone: ${Host.status}", style = MaterialTheme.typography.titleMedium)
   if (Host.code.isEmpty()) {
@@ -125,7 +148,6 @@ class Main : ComponentActivity() {
   }
   TextButton({ ctx.startService(Intent(ctx, Share::class.java).setAction("forget")) }) { Text("Forget trusted device") }
   TextButton({ ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }) { Text("Manage or revoke permissions") }
-  Text(error, color = MaterialTheme.colorScheme.error)
  }
 }
 

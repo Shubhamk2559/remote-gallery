@@ -23,7 +23,7 @@ class Share : Service() {
  private fun trusted() = prefs.getString("device", null)?.takeIf { System.currentTimeMillis() - prefs.getLong("at", 0) < 30L * 86_400_000 }
  private fun grant(s: WebSocket) {
   approved = true; sid += b64(random(16)); last = 0; notice("REMOTE ACCESS ACTIVE: ${Host.pending}"); Host.pending = null
-  link?.send(s, JSONObject().put("t", "approved").put("sid", sid)); notice(Host.status)
+  link?.send(s, JSONObject().put("t", "approved").put("name", Build.MODEL).put("sid", sid)); notice(Host.status)
  }
  private var link: Link? = null
  private var sid = ""; private var last = 0; private var deadline = 0L
