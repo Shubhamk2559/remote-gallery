@@ -23,6 +23,10 @@ object AccountKeys {
     fun recoveryKey(code: String): ByteArray = MessageDigest.getInstance("SHA-256")
         .digest(("rg-recovery|" + code.filter { it.isLetterOrDigit() }.uppercase()).toByteArray())
 
+    /** Proves knowledge of the code for a password reset; cannot be turned into the wrapping key. */
+    fun resetProof(code: String): String = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256")
+        .digest(("rg-reset|" + code.filter { it.isLetterOrDigit() }.uppercase()).toByteArray()))
+
     private fun cipher(mode: Int, key: ByteArray, iv: ByteArray) = Cipher.getInstance("AES/GCM/NoPadding")
         .apply { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv)) }
     fun wrap(key: ByteArray, master: ByteArray): ByteArray {

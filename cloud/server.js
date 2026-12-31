@@ -70,6 +70,7 @@ function create({ dir, secret, quota = 5e9, store }) {
     const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
     if (req.method === 'POST' && p[0] === 'auth') return users.auth(p[1], json(), token);
     if (url.pathname === '/vault' && (req.method === 'GET' || req.method === 'PUT')) return users.vault(token, req.method === 'PUT' && json());
+    if (req.method === 'PUT' && url.pathname === '/recovery') return users.setRecovery(token, json());
     // Account enrolment: the first device owns the account's group; later ones wait for its approval.
     if (req.method === 'POST' && url.pathname === '/enroll') {
       const b = json(), pub = String(b.pubkey || ''), boxkey = String(b.boxkey || '');

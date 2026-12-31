@@ -7,7 +7,8 @@ const fail = (code, msg) => { throw Object.assign(new Error(msg), { code }); };
 module.exports = db => {
   db.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE, salt BLOB, hash BLOB, grp TEXT);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, expires INTEGER);
-    CREATE TABLE IF NOT EXISTS vaults(user TEXT, version INTEGER, blob TEXT, at INTEGER, PRIMARY KEY(user,version))`);
+    CREATE TABLE IF NOT EXISTS vaults(user TEXT, version INTEGER, blob TEXT, at INTEGER, PRIMARY KEY(user,version));
+    CREATE TABLE IF NOT EXISTS recovery(user TEXT PRIMARY KEY, proof TEXT)`);
   const one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
   const tries = new Map();
   const open = user => {
@@ -21,7 +22,9 @@ module.exports = db => {
       const email = String(body.email || '').trim().toLowerCase(), password = String(body.password || '');
       if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 200) fail(400, 'invalid email');
       if (password.length < 10 || password.length > 200) fail(400, 'password must be 10-200 characters');
-      const t = tries.get(email);
+      // Reset attempts are counted apart, so failed logins cannot block recovery.
+      const slot = action === 'reset' ? 'reset:' + email : email;
+      const t = tries.get(slot);
       if (t && t.n >= 5 && t.until > Date.now()) fail(429, 'too many attempts, try later');
       const user = one('SELECT * FROM users WHERE email=?', email);
       if (action === 'register') {
@@ -31,12 +34,21 @@ module.exports = db => {
         try { run('INSERT INTO users(id,email,salt,hash) VALUES(?,?,?,?)', id, email, salt, hash); } catch { fail(409, 'account exists'); }
         return open(id);
       }
+      const miss = msg => { tries.set(slot, { n: (t && t.until > Date.now() ? t.n : 0) + 1, until: Date.now() + 900000 }); fail(401, msg); };
+      if (action === 'reset') {
+        const saved = user && one('SELECT proof FROM recovery WHERE user=?', user.id);
+        if (!saved || saved.proof !== sha(String(body.proof || ''))) miss('wrong email or recovery code');
+        const salt = crypto.randomBytes(16), hash = await scrypt(password, salt, 32);
+        run('UPDATE users SET salt=?,hash=? WHERE id=?', salt, hash, user.id);
+        run('DELETE FROM sessions WHERE user=?', user.id);
+        tries.delete(slot); tries.delete(email);
+        return open(user.id);
+      }
       if (action !== 'login') fail(404, 'not found');
       // Hash even for unknown emails so timing does not reveal which accounts exist.
       const hash = await scrypt(password, user?.salt || 'none', 32);
       if (!user || !crypto.timingSafeEqual(hash, user.hash)) {
-        tries.set(email, { n: (t && t.until > Date.now() ? t.n : 0) + 1, until: Date.now() + 900000 });
-        fail(401, 'wrong email or password');
+        miss('wrong email or password');
       }
       tries.delete(email);
       return open(user.id);
@@ -50,6 +62,14 @@ module.exports = db => {
       if (body.version !== (last?.version || 0) + 1) fail(409, 'vault changed, reload it');
       run('INSERT INTO vaults VALUES(?,?,?,?)', id, body.version, body.blob, Date.now());
       return { version: body.version };
+    },
+    // Set once. Only a hash of the proof is kept; the recovery code never reaches the server.
+    setRecovery(token, body) {
+      const id = this.session(token).id;
+      if (!/^[A-Za-z0-9+/=]{43,64}$/.test(body.proof)) fail(400, 'bad proof');
+      if (one('SELECT 1 FROM recovery WHERE user=?', id)) fail(409, 'recovery already set');
+      run('INSERT INTO recovery VALUES(?,?)', id, sha(body.proof));
+      return { ok: true };
     },
     setGroup: (user, grp) => run('UPDATE users SET grp=? WHERE id=?', grp, user),
   };
