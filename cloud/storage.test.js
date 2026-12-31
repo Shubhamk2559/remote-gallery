@@ -96,3 +96,20 @@ test('pagination returns every item once', async () => {
     assert.equal(new Set([...one.items, ...two.items].map(m => m.key)).size, 105);
   } finally { stop(server); }
 });
+
+test('cursor never repeats after delete and re-upload; a pending device can withdraw', async () => {
+  const { server, call, device, a, g } = await setup({ quota: 12345 });
+  try {
+    const key = 'ab'.repeat(16), bytes = Buffer.from('same-bytes');
+    await upload(call, a, key, bytes);
+    await call(a, 'DELETE', `/media/${key}`);
+    const seen = (await call(a, 'GET', '/media')).json.next;
+    await upload(call, a, key, bytes);
+    assert.equal((await call(a, 'GET', `/media?after=${seen}`)).json.items.length, 1);
+    const me = (await call(a, 'GET', '/me')).json;
+    assert.equal(me.owner, a.id); assert.equal(me.quota, 12345);
+    const p = device(); p.id = (await call(p, 'POST', '/join', { invite: g.invite, name: 'P', pubkey: p.pub })).json.device;
+    assert.equal((await call(p, 'DELETE', `/devices/${a.id}`)).status, 403);
+    assert.equal((await call(p, 'DELETE', `/devices/${p.id}`)).status, 200);
+  } finally { stop(server); }
+});

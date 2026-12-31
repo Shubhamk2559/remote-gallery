@@ -83,7 +83,7 @@ suspend fun Context.save(g: Guest, o: JSONObject, progress: (Long) -> Unit) {
 class Main : ComponentActivity() {
  override fun onCreate(b: Bundle?) {
   super.onCreate(b)
-  setContent { MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { Home() } } } }
+  setContent { App() }
  }
 }
 

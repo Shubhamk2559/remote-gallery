@@ -30,4 +30,6 @@ Long-press items to select several, then Save. A pairing code expires after 5 mi
 Group code (e.g. NURTURE), per-device cryptographic identity, multi-device relay, online status, host-side device list and revocation, streaming, pagination, new UI. "Remove" only deletes the entry on this phone; use "Forget trusted device" on the other phone to revoke.
 
 ## Cloud sync status
-`cloud/` is a tested backend with optional S3 storage (see its README). The app has a tested encryption and API library (`CloudCrypto.kt`, `CloudApi.kt`) that no screen uses yet: no background sync, album selection, offline browsing, ExoPlayer, Coil or UI redesign. See `ANDROID_CLOUD_INTEGRATION_PLAN.md`.
+`cloud/` is a tested backend with optional S3 storage (see its README). The app has five tabs (Gallery, Cloud, Devices, Sync, Settings) that use it for pairing, album selection, background sync and offline viewing. The plain Kotlin logic is unit tested; the Android screens, worker and Keystore code have not been built or run yet. See `ANDROID_CLOUD_INTEGRATION_PLAN.md`.
+
+To try it: run `cloud/` behind HTTPS, open Devices > Create group on the first phone, scan its QR on the second, approve, then select albums in Gallery and start sharing. Finally allow the second phone to view in Devices.

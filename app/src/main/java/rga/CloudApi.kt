@@ -41,10 +41,10 @@ class CloudApi(private val server: String, private val identity: PrivateKey, pri
   call("GET", "/media/$key/$part?device=$source", extra = range?.let { mapOf("range" to "bytes=${it.first}-${it.last}") } ?: emptyMap()).body
 
  /** Uploads an already encrypted file, continuing from whatever the server holds. */
- fun upload(key: String, part: String, file: File, progress: (Long, Long) -> Unit = { _, _ -> }) {
+ fun upload(key: String, part: String, file: File, meta: String = "", progress: (Long, Long) -> Unit = { _, _ -> }) {
   val size = file.length()
   val path = "/media/$key/$part"
-  val info = json("size" to size, "sha" to CloudCrypto.hex(CloudCrypto.sha256(file))).toByteArray()
+  val info = json("size" to size, "sha" to CloudCrypto.hex(CloudCrypto.sha256(file)), "meta" to meta).toByteArray()
   var failures = 0
   while (true) try {
    var state = call("PUT", path, info).text

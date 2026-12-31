@@ -35,12 +35,22 @@ An earlier note, `docs/DEVELOPMENT_AUDIT.md` (commit `3d83af8`), was removed by 
 | 1 | Audit and plan | Done |
 | 2 | S3-compatible storage, backend fixes and tests | Done; not run against a real provider |
 | 3 | Media encryption, key wrapping, signed API client, resumable upload | Done as a library; not used by the app yet |
-| 4 | Keystore keys, invitation QR, join/approve/devices screens | Pending |
-| 5 | Album and media selection, permissions incl. selected-photo access | Pending |
-| 6 | WorkManager sync queue: thumbnails first, encrypted metadata, pause/resume/cancel, history, notification | Pending |
-| 7 | Cloud gallery: Coil, Media3 with a decrypting data source, downloads, offline cache | Pending |
-| 8 | Five-tab UI and dashboard | Pending |
+| 4 | Keystore keys, invitation QR, join/approve/devices screens | Written; Android build not yet run |
+| 5 | Album and media selection, permissions incl. selected-photo access | Written; Android build not yet run |
+| 6 | WorkManager sync: thumbnail first, encrypted metadata, pause/resume/cancel, history, notification | Engine tested; worker not yet built or run |
+| 7 | Cloud gallery: Coil, Media3 with a decrypting data source, downloads, offline cache | Listing and download logic tested; screens not yet built or run |
+| 8 | Five-tab UI and dashboard | Written; Android build not yet run |
 | 9 | Key rotation, recovery, retention, backups | Pending |
 | 10 | Two-device acceptance test on real phones | Pending |
 
-Stages 4 to 8 need an Android SDK build (GitHub Actions) after each step.
+Stages 4 to 8 are not complete until GitHub Actions builds them and they are tried on a phone.
+
+## Known limitations of stages 4 to 8
+- Revoking one viewer blocks server access but does not rotate the gallery key. Stopping sharing does create a new key.
+- Downloads and cached previews are unencrypted in app-private storage.
+- Automatic sync runs at most every 15 minutes, needs battery not low, and may be delayed by Android.
+- Each file needs about twice its size in free space while it is encrypted.
+- Files deleted on the phone stay in the cloud; only unticking removes them.
+- Fingerprint comparison relies on the two people actually comparing.
+- No automated tests for WorkManager scheduling, Keystore, permission dialogs or Compose screens.
+- The live phone-to-phone mode is kept under Settings.

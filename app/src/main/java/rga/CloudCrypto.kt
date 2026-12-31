@@ -80,6 +80,18 @@ object CloudCrypto {
   fun open(chunk: Long, sealed: ByteArray): ByteArray = gcm(Cipher.DECRYPT_MODE, key, iv(chunk), aad(header, chunk, name), sealed)
  }
 
+ /** Small strings such as file names, in the same format as media. */
+ fun sealText(galleryKey: ByteArray, epoch: Int, name: String, text: String, dir: File): String {
+  dir.mkdirs(); val f = File.createTempFile("text", null, dir)
+  try { f.writeText(text); val out = java.io.ByteArrayOutputStream(); encrypt(galleryKey, epoch, name, f, out); return Base64.getEncoder().encodeToString(out.toByteArray()) }
+  finally { f.delete() }
+ }
+ fun openText(galleryKey: ByteArray, name: String, sealed: String): String {
+  val all = Base64.getDecoder().decode(sealed)
+  val r = Reader(galleryKey, name, all.copyOf(HEADER))
+  return (0 until r.count).joinToString("") { i -> r.range(i).let { String(r.open(i, all.copyOfRange(it.first.toInt(), it.last.toInt() + 1))) } }
+ }
+
  // Device keys. On Android the identity key should be generated in the Keystore.
  fun newKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").run { initialize(ECGenParameterSpec("secp256r1")); generateKeyPair() }
  fun encode(k: PublicKey): String = Base64.getEncoder().encodeToString(k.encoded)

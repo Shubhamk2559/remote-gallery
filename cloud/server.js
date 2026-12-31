@@ -22,7 +22,9 @@ function create({ dir, secret, quota = 5e9, store }) {
   }
   const file = (d, k, p) => path.join(dir, `${d}.${k}.${p}`);
   const size = f => fs.existsSync(f) ? fs.statSync(f).size : 0;
-  const nextSeq = () => one('SELECT COALESCE(MAX(seq),0)+1 n FROM media').n;
+  // A counter, not MAX(seq): replaced rows must never hand out a cursor value twice.
+  run('INSERT OR IGNORE INTO cursor SELECT 1, COALESCE(MAX(seq),0) FROM media');
+  const nextSeq = () => one('UPDATE cursor SET n=n+1 RETURNING n').n;
   const nonces = new Map(), hits = new Map();
   const sweep = setInterval(() => { hits.clear(); for (const [n, t] of nonces) if (t < Date.now()) nonces.delete(n);
     for (const t of all('SELECT name FROM trash LIMIT 50')) if (!busy.has(t.name)) drop(t.name); }, 60000).unref();
@@ -92,9 +94,10 @@ function create({ dir, secret, quota = 5e9, store }) {
         (SELECT COALESCE(SUM(size),0) FROM media WHERE device=d.id) bytes,
         (SELECT MAX(at) FROM media WHERE device=d.id AND done=1) lastSync
         FROM devices d WHERE grp=?`, me.id, me.id, me.id, g.id);
-      return { status: me.status, group: g.name, invite: owner ? g.invite : undefined, devices };
+      return { status: me.status, group: g.name, owner: g.owner, quota, invite: owner ? g.invite : undefined, devices };
     }
-    if (me.status !== 'active') fail(403, 'waiting for approval');
+    // A pending device may withdraw its own request.
+    if (me.status !== 'active' && !(req.method === 'DELETE' && url.pathname === `/devices/${me.id}`)) fail(403, 'waiting for approval');
 
     const member = id => one('SELECT * FROM devices WHERE id=? AND grp=?', String(id), g.id) || fail(404, 'no such device');
     if (p[0] === 'devices' && p[1]) {
