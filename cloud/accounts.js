@@ -6,7 +6,8 @@ const fail = (code, msg) => { throw Object.assign(new Error(msg), { code }); };
 
 module.exports = db => {
   db.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE, salt BLOB, hash BLOB, grp TEXT);
-    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, expires INTEGER)`);
+    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS vaults(user TEXT, version INTEGER, blob TEXT, at INTEGER, PRIMARY KEY(user,version))`);
   const one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
   const tries = new Map();
   const open = user => {
@@ -41,6 +42,15 @@ module.exports = db => {
       return open(user.id);
     },
     session: token => one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.expires>?', sha(token), Date.now()) || fail(401, 'sign in again'),
+    // Opaque, client-encrypted key vault. Versions are only ever added, never replaced or deleted.
+    vault(token, body) {
+      const id = this.session(token).id, last = one('SELECT version,blob FROM vaults WHERE user=? ORDER BY version DESC LIMIT 1', id);
+      if (!body) return last || { version: 0 };
+      if (typeof body.blob !== 'string' || !body.blob || body.blob.length > 8000) fail(400, 'bad vault');
+      if (body.version !== (last?.version || 0) + 1) fail(409, 'vault changed, reload it');
+      run('INSERT INTO vaults VALUES(?,?,?,?)', id, body.version, body.blob, Date.now());
+      return { version: body.version };
+    },
     setGroup: (user, grp) => run('UPDATE users SET grp=? WHERE id=?', grp, user),
   };
 };

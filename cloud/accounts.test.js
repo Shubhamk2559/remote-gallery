@@ -30,7 +30,12 @@ test('register, login, enrol, approve, revoke, restart', async () => {
   assert.equal((await call('GET', '/media', null, { dev: tablet })).status, 403);
   await call('POST', `/devices/${tablet.id}`, null, { dev: phone });
   assert.equal((await call('GET', `/media?device=${phone.id}`, null, { dev: tablet })).status, 403, 'approval alone grants no media');
+  const put = (version, blob) => call('PUT', '/vault', { version, blob }, { token });
+  assert.equal((await put(1, 'wrapped-1')).version, 1);
+  assert.equal((await put(1, 'overwrite')).status, 409);
   await stop(); await start();
+  const again = await call('POST', '/auth/login', login);
+  assert.equal((await call('GET', '/vault', null, { token: again.token })).blob, 'wrapped-1');
   assert.ok((await call('POST', '/auth/login', login)).token);
   await call('DELETE', `/devices/${tablet.id}`, null, { dev: phone });
   assert.equal((await call('GET', '/me', null, { dev: tablet })).status, 401);
