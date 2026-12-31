@@ -35,14 +35,14 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 
-class Guest(code: String) {
+class Guest(code: String, private val device: String) {
  private val link = Link(code, "guest")
  private val waiting = ConcurrentHashMap<Int, CompletableDeferred<Pair<JSONObject, ByteArray>>>()
  private var next = 0
  private val nonce = b64(random(16)); private var sid = ""
  var status by mutableStateOf("Connecting"); var items by mutableStateOf(listOf<JSONObject>())
  private val ws = link.open(object : WebSocketListener() {
-  override fun onOpen(webSocket: WebSocket, response: Response) { status = "Waiting for approval"; link.send(webSocket, JSONObject().put("t", "hello").put("name", Build.MODEL).put("nonce", nonce)) }
+  override fun onOpen(webSocket: WebSocket, response: Response) { status = "Waiting for approval"; link.send(webSocket, JSONObject().put("t", "hello").put("name", Build.MODEL).put("nonce", nonce).put("device", device)) }
   override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
    try { val m = link.read(bytes); val s = m.first.getString("sid")
     if (m.first.getString("t") == "approved") { if (sid.isEmpty() && s.startsWith(nonce)) { sid = s; status = "Connected" } } else if (s == sid) waiting.remove(m.first.getInt("rid"))?.complete(m) }
@@ -92,7 +92,7 @@ class Main : ComponentActivity() {
  var code by remember { mutableStateOf("") }
  var guest by remember { mutableStateOf<Guest?>(null) }
  var error by remember { mutableStateOf("") }
- fun join(c: String) { try { guest = Guest(c); error = "" } catch (e: Exception) { error = "Invalid code" } }
+ fun join(c: String) { try { val id = prefs.getString("id", null) ?: b64(random(16)); guest = Guest(c, id); prefs.edit().putString("id", id).putString("code", c).apply(); error = "" } catch (e: Exception) { error = "Invalid code" } }
  val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { join(it) } }
  val perms = rememberLauncherForActivityResult(RequestMultiplePermissions()) { r ->
   val media = r.any { it.value && it.key != POST_NOTIFICATIONS }
@@ -106,6 +106,7 @@ class Main : ComponentActivity() {
  else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
   Text("Remote Gallery", style = MaterialTheme.typography.headlineMedium)
   Text("View another phone", style = MaterialTheme.typography.titleMedium)
+  prefs.getString("code", null)?.let { saved -> Button({ join(saved) }) { Text("Reconnect saved phone") } }
   Button({ scan.launch(ScanOptions().setOrientationLocked(false)) }) { Text("Scan QR code") }
   OutlinedTextField(code, { code = it }, label = { Text("Or paste pairing code") }, modifier = Modifier.fillMaxWidth())
   TextButton({ join(code) }) { Text("Connect") }
@@ -118,9 +119,11 @@ class Main : ComponentActivity() {
    val qr = remember(Host.code) { BarcodeEncoder().encodeBitmap(Host.code, BarcodeFormat.QR_CODE, 600, 600) }
    Image(qr.asImageBitmap(), "Pairing QR", Modifier.size(240.dp))
    TextButton({ ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", Host.code)) }) { Text("Copy code (keep private)") }
-   Host.pending?.let { Button({ ctx.startService(Intent(ctx, Share::class.java).setAction("approve")) }) { Text("Approve $it") } }
+   Host.pending?.let { Button({ ctx.startService(Intent(ctx, Share::class.java).setAction("approve")) }) { Text("Approve $it once") }
+    OutlinedButton({ ctx.startService(Intent(ctx, Share::class.java).setAction("always")) }) { Text("Always allow (30 days)") } }
    OutlinedButton({ ctx.stopService(Intent(ctx, Share::class.java)) }) { Text("Disconnect and stop") }
   }
+  TextButton({ ctx.startService(Intent(ctx, Share::class.java).setAction("forget")) }) { Text("Forget trusted device") }
   TextButton({ ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }) { Text("Manage or revoke permissions") }
   Text(error, color = MaterialTheme.colorScheme.error)
  }

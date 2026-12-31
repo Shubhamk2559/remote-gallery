@@ -11,7 +11,7 @@ The release APK is debug-signed (sideload testing only). Use your own keystore b
 Render: new Web Service, root `relay`, Docker runtime, health check `/health`. TLS is provided by Render; use the `wss://` form of its URL.
 
 ## Using it
-Long-press items to select several, then Save. A pairing code expires after 5 minutes unless approved; a session ends after 1 hour.
+Long-press items to select several, then Save. A pairing code expires after 5 minutes unless approved; a one-time session ends after 1 hour. "Always allow" trusts one device for 30 days; sharing must stay on, and "Forget trusted device" removes it.
 
 ## Security limitations
 - One shared AES-256-GCM key per session, carried in the QR: anyone who sees it can request access (B must still approve). No forward secrecy.

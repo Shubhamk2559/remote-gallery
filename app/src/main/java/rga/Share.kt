@@ -18,6 +18,13 @@ fun mediaUri(id: Long, video: Boolean) = ContentUris.withAppendedId(
  if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
 
 class Share : Service() {
+ private val prefs by lazy { getSharedPreferences("s", 0) }
+ private var device = ""
+ private fun trusted() = prefs.getString("device", null)?.takeIf { System.currentTimeMillis() - prefs.getLong("at", 0) < 30L * 86_400_000 }
+ private fun grant(s: WebSocket) {
+  approved = true; sid += b64(random(16)); last = 0; notice("REMOTE ACCESS ACTIVE: ${Host.pending}"); Host.pending = null
+  link?.send(s, JSONObject().put("t", "approved").put("sid", sid)); notice(Host.status)
+ }
  private var link: Link? = null
  private var sid = ""; private var last = 0; private var deadline = 0L
  private val expire = Runnable { stopSelf() }
@@ -32,14 +39,19 @@ class Share : Service() {
  override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
   when (i?.action) {
    "start" -> {
-    Host.code = "${i.getStringExtra("relay")}|${b64(random(16))}|${b64(random(32))}"
-    notice("Starting"); try { link = Link(Host.code, "host"); expireIn(300_000); notice("Waiting for a device"); connect() } catch (e: Exception) { android.widget.Toast.makeText(this, "Error: ${e.message}", 1).show(); stopSelf() }
+    val relay = i.getStringExtra("relay")
+    Host.code = prefs.getString("code", null)?.takeIf { it.startsWith("$relay|") } ?: "$relay|${b64(random(16))}|${b64(random(32))}"
+    prefs.edit().putString("code", Host.code).apply()
+    notice("Starting"); try { link = Link(Host.code, "host"); if (trusted() == null) expireIn(300_000) else deadline = Long.MAX_VALUE; notice("Waiting for a device"); connect() } catch (e: Exception) { android.widget.Toast.makeText(this, "Error: ${e.message}", 1).show(); stopSelf() }
    }
-   "approve" -> if (Host.pending != null && !expired()) {
-    sid += b64(random(16)); last = 0; expireIn(3_600_000)
-    approved = true; notice("REMOTE ACCESS ACTIVE: ${Host.pending}"); Host.pending = null
-    ws?.let { link?.send(it, JSONObject().put("t", "approved").put("sid", sid)) }
+   "approve", "always" -> ws?.let { s ->
+    if (Host.pending != null && !expired()) {
+     if (i.action == "always") { prefs.edit().putString("device", device).putLong("at", System.currentTimeMillis()).apply(); deadline = Long.MAX_VALUE; main.removeCallbacks(expire) }
+     else if (trusted() == null) expireIn(3_600_000)
+     grant(s)
+    }
    }
+   "forget" -> { prefs.edit().clear().apply(); stopSelf() }
    else -> stopSelf()
   }
   return START_NOT_STICKY
@@ -53,7 +65,7 @@ class Share : Service() {
   getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("s", "Sharing", NotificationManager.IMPORTANCE_HIGH))
   val n = Notification.Builder(this, "s").setSmallIcon(android.R.drawable.ic_menu_gallery).setContentTitle("Remote Gallery")
    .setContentText(text).setOngoing(true).addAction(action("stop"))
-  if (Host.pending != null) n.addAction(action("approve"))
+  if (Host.pending != null) n.addAction(action("approve")).addAction(action("always"))
   startForeground(1, n.build())
  }
 
@@ -64,7 +76,7 @@ class Share : Service() {
     try {
      val (h, _) = link!!.read(bytes)
      if (expired()) main.post { stopSelf() }
-     else if (h.getString("t") == "hello") main.post { if (approved || Host.pending != null) return@post; sid = h.getString("nonce"); Host.pending = h.getString("name").take(40); notice("Approve ${Host.pending}?") }
+     else if (h.getString("t") == "hello") main.post { if (approved || Host.pending != null) return@post; sid = h.getString("nonce"); Host.pending = h.getString("name").take(40); device = h.optString("device"); if (device.isNotEmpty() && device == trusted()) grant(webSocket) else notice("Approve ${Host.pending}?") }
      else if (approved && h.optString("sid") == sid && h.getInt("rid") > last) { last = h.getInt("rid"); serve(webSocket, h) }
     } catch (e: Exception) { webSocket.close(1008, "bad request") }
    }
