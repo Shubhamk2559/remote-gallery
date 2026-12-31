@@ -15,4 +15,14 @@ Every request is signed with the device's P-256 key: headers `x-device`, `x-time
 | GET /media/:key/:part?device= | download, supports Range |
 | DELETE /media/:key, DELETE /media | delete one; delete all and stop sharing |
 
-Limits: media is stored on local disk (not object storage), so free hosts with temporary disks will lose it. The server stores whatever bytes it receives: end-to-end encryption must be done by the app, which is not written yet. Behind a proxy the rate limit is shared by all clients.
+## Storage
+Without `S3_BUCKET`, finished media stays in `DATA_DIR` (development only). For any S3-compatible bucket (path-style URLs) set:
+
+`S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` (default `auto`), `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
+
+Keep the bucket private; downloads go through this API so that access is checked on every request. `DATA_DIR` still holds the database and partial uploads, so it must be persistent and backed up. A single object is limited by the provider's single-PUT maximum (usually 5 GB). Failed deletions are retried every minute.
+
+## Encryption
+The server stores whatever bytes it receives. `CloudCrypto.kt` and `CloudApi.kt` in the app implement encryption and upload, but the app screens do not call them yet. `POST /join` and `/groups` accept an optional `boxkey`; `PUT /grants/:viewer` accepts `{"key": "<wrapped gallery key>"}`; `GET /me` returns `pubkey`, `boxkey` and `wrapped`.
+
+A member can leave with `DELETE /devices/<own id>`. Behind a proxy the rate limit is shared by all clients.

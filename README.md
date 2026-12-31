@@ -30,4 +30,4 @@ Long-press items to select several, then Save. A pairing code expires after 5 mi
 Group code (e.g. NURTURE), per-device cryptographic identity, multi-device relay, online status, host-side device list and revocation, streaming, pagination, new UI. "Remove" only deletes the entry on this phone; use "Forget trusted device" on the other phone to revoke.
 
 ## Cloud sync status
-`cloud/` is a tested backend (see its README). The Android app does not use it yet: no background sync, offline browsing, encryption, ExoPlayer, Coil or UI redesign.
+`cloud/` is a tested backend with optional S3 storage (see its README). The app has a tested encryption and API library (`CloudCrypto.kt`, `CloudApi.kt`) that no screen uses yet: no background sync, album selection, offline browsing, ExoPlayer, Coil or UI redesign. See `ANDROID_CLOUD_INTEGRATION_PLAN.md`.

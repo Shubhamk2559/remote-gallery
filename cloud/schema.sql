@@ -4,3 +4,4 @@ CREATE TABLE IF NOT EXISTS grants(source TEXT, viewer TEXT, PRIMARY KEY(source,v
 CREATE TABLE IF NOT EXISTS media(device TEXT, key TEXT, part TEXT, size INT, sha TEXT, meta TEXT,
  done INT DEFAULT 0, deleted INT DEFAULT 0, seq INT DEFAULT 0, at INT, PRIMARY KEY(device,key,part));
 CREATE INDEX IF NOT EXISTS media_page ON media(device,seq);
+CREATE TABLE IF NOT EXISTS trash(name TEXT PRIMARY KEY);
