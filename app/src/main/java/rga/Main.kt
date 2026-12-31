@@ -84,6 +84,7 @@ class Main : ComponentActivity() {
  override fun onCreate(b: Bundle?) {
   super.onCreate(b)
   setContent { App() }
+  if (b == null && BuildConfig.SERVER_URL.isNotEmpty() && Account(this).device.isEmpty()) startActivity(android.content.Intent(this, SignIn::class.java))
  }
 }
 

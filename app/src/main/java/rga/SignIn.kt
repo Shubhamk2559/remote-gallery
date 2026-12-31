@@ -18,7 +18,7 @@ import java.util.Base64
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-private fun b64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
+private fun stdB64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
 
 private fun request(method: String, path: String, token: String = "", vararg fields: Pair<String, Any>): JSONObject {
     val reply = OkTransport().send(method, BuildConfig.SERVER_URL + path,
@@ -30,8 +30,8 @@ private fun request(method: String, path: String, token: String = "", vararg fie
 }
 
 private fun enrol(account: Account, token: String) {
-    // An existing pairing and its keys are never replaced.
-    check(account.device.isEmpty()) { "This app is already registered" }
+    // A pairing with another server is never replaced. The same account and device enrol idempotently.
+    check(account.device.isEmpty() || account.server == BuildConfig.SERVER_URL) { "This app is already paired elsewhere" }
     account.server = BuildConfig.SERVER_URL
     val reply = JSONObject(account.api().post("/enroll", CloudApi.json("name" to Build.MODEL,
         "pubkey" to account.publicIdentity, "boxkey" to CloudCrypto.encode(account.box().public)),
@@ -57,6 +57,7 @@ private fun Form(account: Account) {
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
 
     fun run(action: () -> String) {
         busy = true
@@ -74,8 +75,8 @@ private fun Form(account: Account) {
         val recovery = AccountKeys.newRecoveryCode()
         // Shown before the uploads below, so a network failure cannot hide it.
         code = recovery
-        val blob = b64(AccountKeys.wrap(AccountKeys.passwordKey(email, password), master)) + "." +
-            b64(AccountKeys.wrap(AccountKeys.recoveryKey(recovery), master))
+        val blob = stdB64(AccountKeys.wrap(AccountKeys.passwordKey(email, password), master)) + "." +
+            stdB64(AccountKeys.wrap(AccountKeys.recoveryKey(recovery), master))
         request("PUT", "/vault", token, "version" to 1, "blob" to blob)
         request("PUT", "/recovery", token, "proof" to AccountKeys.resetProof(recovery))
         enrol(account, token)
@@ -96,8 +97,8 @@ private fun Form(account: Account) {
         val sealed = vault.getString("blob").substringAfter(".")
         val master = AccountKeys.unwrap(AccountKeys.recoveryKey(code), Base64.getDecoder().decode(sealed))
         request("PUT", "/vault", token, "version" to vault.getInt("version") + 1,
-            "blob" to b64(AccountKeys.wrap(AccountKeys.passwordKey(email, password), master)) + "." + sealed)
-        if (account.device.isEmpty()) enrol(account, token)
+            "blob" to stdB64(AccountKeys.wrap(AccountKeys.passwordKey(email, password), master)) + "." + sealed)
+        enrol(account, token)
         return "Password changed. " + done()
     }
 
@@ -111,5 +112,6 @@ private fun Form(account: Account) {
         TextButton({ run(::reset) }, enabled = !busy) { Text("Reset password with recovery code") }
         if (code.isNotEmpty()) SelectionContainer { Text(code) }
         Text(message)
+        if (!busy && account.device.isNotEmpty()) Button({ activity.finish() }) { Text("Continue to gallery") }
     }
 }
