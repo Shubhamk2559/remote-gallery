@@ -1,0 +1,46 @@
+// Email/password accounts with revocable sessions. Signing in never grants media access by itself.
+const crypto = require('node:crypto'), { promisify } = require('node:util');
+const scrypt = promisify(crypto.scrypt);
+const sha = v => crypto.createHash('sha256').update(v).digest('hex');
+const fail = (code, msg) => { throw Object.assign(new Error(msg), { code }); };
+
+module.exports = db => {
+  db.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE, salt BLOB, hash BLOB, grp TEXT);
+    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, expires INTEGER)`);
+  const one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
+  const tries = new Map();
+  const open = user => {
+    const token = crypto.randomBytes(32).toString('base64url');
+    run('INSERT INTO sessions VALUES(?,?,?)', sha(token), user, Date.now() + 30 * 864e5);
+    return { token };
+  };
+  return {
+    async auth(action, body, token) {
+      if (action === 'logout') { run('DELETE FROM sessions WHERE token=?', sha(token)); return { ok: true }; }
+      const email = String(body.email || '').trim().toLowerCase(), password = String(body.password || '');
+      if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 200) fail(400, 'invalid email');
+      if (password.length < 10 || password.length > 200) fail(400, 'password must be 10-200 characters');
+      const t = tries.get(email);
+      if (t && t.n >= 5 && t.until > Date.now()) fail(429, 'too many attempts, try later');
+      const user = one('SELECT * FROM users WHERE email=?', email);
+      if (action === 'register') {
+        if (user) fail(409, 'account exists');
+        const id = crypto.randomBytes(16).toString('hex'), salt = crypto.randomBytes(16);
+        const hash = await scrypt(password, salt, 32);
+        try { run('INSERT INTO users(id,email,salt,hash) VALUES(?,?,?,?)', id, email, salt, hash); } catch { fail(409, 'account exists'); }
+        return open(id);
+      }
+      if (action !== 'login') fail(404, 'not found');
+      // Hash even for unknown emails so timing does not reveal which accounts exist.
+      const hash = await scrypt(password, user?.salt || 'none', 32);
+      if (!user || !crypto.timingSafeEqual(hash, user.hash)) {
+        tries.set(email, { n: (t && t.until > Date.now() ? t.n : 0) + 1, until: Date.now() + 900000 });
+        fail(401, 'wrong email or password');
+      }
+      tries.delete(email);
+      return open(user.id);
+    },
+    session: token => one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.expires>?', sha(token), Date.now()) || fail(401, 'sign in again'),
+    setGroup: (user, grp) => run('UPDATE users SET grp=? WHERE id=?', grp, user),
+  };
+};

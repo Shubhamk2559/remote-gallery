@@ -1,5 +1,6 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const accounts = require('./accounts');
 const { localStore, s3Store } = require('./storage');
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const rnd = () => crypto.randomBytes(16).toString('hex');
@@ -12,6 +13,7 @@ function create({ dir, secret, quota = 5e9, store }) {
   const db = new DatabaseSync(path.join(dir, 'db.sqlite'));
   db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   const one = (q, ...a) => db.prepare(q).get(...a), all = (q, ...a) => db.prepare(q).all(...a), run = (q, ...a) => db.prepare(q).run(...a);
+  const users = accounts(db);
   // Columns added after the first release; ALTER fails harmlessly once they exist.
   for (const c of ['devices ADD COLUMN boxkey TEXT', 'grants ADD COLUMN wrapped TEXT']) try { db.exec(`ALTER TABLE ${c}`); } catch {}
   const name = (d, k, p) => `${d}.${k}.${p}`, busy = new Set();
@@ -64,6 +66,24 @@ function create({ dir, secret, quota = 5e9, store }) {
     for await (const c of req) { if ((n += c.length) > (req.method === 'PATCH' ? 4 << 20 : 16384)) fail(413, 'too large'); chunks.push(c); }
     const raw = Buffer.concat(chunks);
     const json = () => { try { return JSON.parse(raw.toString() || '{}') || {}; } catch { return fail(400, 'bad json'); } };
+
+    const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
+    if (req.method === 'POST' && p[0] === 'auth') return users.auth(p[1], json(), token);
+    // Account enrolment: the first device owns the account's group; later ones wait for its approval.
+    if (req.method === 'POST' && url.pathname === '/enroll') {
+      const b = json(), pub = String(b.pubkey || ''), boxkey = String(b.boxkey || '');
+      verify(req, raw, pub);
+      if (boxkey.length > 200) fail(400, 'bad key');
+      const user = users.session(token), id = sha(pub).slice(0, 32);
+      const old = one('SELECT * FROM devices WHERE id=?', id);
+      if (old) return old.grp === user.grp ? { device: id, status: old.status } : fail(409, 'already registered');
+      // No await below, so two first devices cannot both create a group.
+      const first = !user.grp, grp = user.grp || rnd(), status = first ? 'active' : 'pending';
+      if (one('SELECT COUNT(*) n FROM devices WHERE grp=?', grp).n >= 20) fail(429, 'group full');
+      if (first) { run('INSERT INTO groups VALUES(?,?,?,?)', grp, 'My devices', rnd(), id); users.setGroup(user.id, grp); }
+      run('INSERT INTO devices(id,grp,name,pubkey,status,boxkey) VALUES(?,?,?,?,?,?)', id, grp, String(b.name || '').slice(0, 40), pub, status, boxkey || null);
+      return { device: id, status };
+    }
 
     if (req.method === 'POST' && (p[0] === 'groups' || p[0] === 'join')) {
       const b = json(), name = String(b.name || '').slice(0, 40), pub = String(b.pubkey || '');
