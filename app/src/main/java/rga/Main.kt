@@ -28,6 +28,7 @@ import com.journeyapps.barcodescanner.*
 import kotlinx.coroutines.*
 import okhttp3.*
 import okio.ByteString
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.*
 import java.io.*
 import java.text.DateFormat
@@ -95,9 +96,9 @@ class Main : ComponentActivity() {
  val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { join(it) } }
  val perms = rememberLauncherForActivityResult(RequestMultiplePermissions()) { r ->
   val media = r.any { it.value && it.key != POST_NOTIFICATIONS }
-  if (media && ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled() && relay.startsWith("wss://")) {
+  if (media && ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled() && relay.trim().startsWith("wss://") && ("https://" + relay.trim().removePrefix("wss://")).toHttpUrlOrNull() != null) {
    prefs.edit().putString("relay", relay).apply(); error = ""
-   ctx.startForegroundService(Intent(ctx, Share::class.java).setAction("start").putExtra("relay", relay.trimEnd('/')))
+   ctx.startForegroundService(Intent(ctx, Share::class.java).setAction("start").putExtra("relay", relay.trim().trimEnd('/')))
   } else error = "Allow media and notifications, and enter a wss:// relay URL"
  }
  val current = guest

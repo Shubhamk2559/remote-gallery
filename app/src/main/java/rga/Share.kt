@@ -33,7 +33,7 @@ class Share : Service() {
   when (i?.action) {
    "start" -> {
     Host.code = "${i.getStringExtra("relay")}|${b64(random(16))}|${b64(random(32))}"
-    link = Link(Host.code, "host"); expireIn(300_000); notice("Waiting for a device"); connect()
+    notice("Starting"); try { link = Link(Host.code, "host"); expireIn(300_000); notice("Waiting for a device"); connect() } catch (e: Exception) { android.widget.Toast.makeText(this, "Error: ${e.message}", 1).show(); stopSelf() }
    }
    "approve" -> if (Host.pending != null && !expired()) {
     sid += b64(random(16)); last = 0; expireIn(3_600_000)
