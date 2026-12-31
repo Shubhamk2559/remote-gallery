@@ -15,6 +15,7 @@ jobs:
       - run: cd relay && npm install && (node server.js & sleep 2; curl -fsS localhost:8080/health)
       - name: Build (release only when the signing secrets exist)
         env:
+          RG_SERVER_URL: ${{ vars.RG_SERVER_URL }}
           KEYSTORE_B64: ${{ secrets.RG_KEYSTORE_B64 }}
           RG_STORE_PASSWORD: ${{ secrets.RG_STORE_PASSWORD }}
           RG_KEY_ALIAS: ${{ secrets.RG_KEY_ALIAS }}
